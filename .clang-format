@@ -1,0 +1,86 @@
+# ==============================================================================
+# SDL-Lyte: Common General Format Settings
+# ==============================================================================
+# DisableFormat: true
+
+Language: Cpp
+BasedOnStyle: LLVM
+
+# Indentation & Preprocessor (Tabs, Cases, Macros, Comments)
+UseTab: Always
+IndentWidth: 4
+TabWidth: 4
+IndentPPDirectives: BeforeHash
+IndentCaseLabels: true
+NamespaceIndentation: All
+FixNamespaceComments: false
+SpacesBeforeTrailingComments: 12
+
+# Sorting, Brackets, Line Limits & Pointer/References Allignemt
+SortIncludes: Never
+PointerAlignment: Left
+AlignAfterOpenBracket: true
+AccessModifierOffset: -4
+ColumnLimit: 0
+MaxEmptyLinesToKeep: 3
+
+# Single-line shortcuts & Cases
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: true
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+
+# Zuweisungen (z.B. Enums) über Leerzeilen & Kommentare hinweg ausrichten
+AlignConsecutiveAssignments:
+  Enabled: true
+  AcrossEmptyLines: false  # testen
+  AcrossComments: true
+
+# Kommentare am Zeilenende über Leerzeilen hinweg ausrichten
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 1
+
+# Richtet den Code NACH dem Doppelpunkt tabellarisch aus
+AlignConsecutiveShortCaseStatements:
+  Enabled: true
+  AcrossEmptyLines: true
+  AcrossComments: true
+
+# Richtet Spalten in geschweiften Klammern tabellarisch aus
+AlignArrayOfStructures: Right
+
+# Verhindert, dass Clang-Format die Matrix in eine lange Zeile quetscht
+Cpp11BracedListStyle: false		# testen
+
+# ------------------------------------------------------------------------------
+# SDL-Lyte: Custom "Allman" Style Formatting Profile
+# Purpose: Strong readability and nice, clean alignment for C/C++ low-level code
+# ------------------------------------------------------------------------------
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterControlStatement: Always
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterStruct: true
+  AfterUnion: true
+  AfterExternBlock: true
+  BeforeCatch: true
+  BeforeElse: true
+  BeforeLambdaBody: true
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+  SplitEmptyNamespace: false
+
+AllowShortBlocksOnASingleLine: Empty
+
+# ------------------------------------------------------------------------------
+# SDL-Lyte: Low Level C/C++ Code Formatting Profile
+# Purpose: Stable, clean alignment for C/C++ low-level code without breaks
+# ------------------------------------------------------------------------------
+# AlignConsecutiveDeclarations:
+#   Enabled: true
+#   AcrossEmptyLines: false
+#   PadOperators: true

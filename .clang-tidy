@@ -1,0 +1,22 @@
+Checks: >
+  modernize-make-shared,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-pass-by-value,
+  modernize-return-braced-init-list,
+  modernize-deprecated-headers,
+  bugprone-*,
+  performance-*,
+  clang-diagnostic-*,
+  cppcoreguidelines-macro-usage,
+  cppcoreguidelines-prefer-member-initializer,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-no-malloc,
+  bugprone-undelegated-constructor,
+  cppcoreguidelines-init-variables,
+  -bugprone-suspicious-missing-comma,
+  -bugprone-easily-swappable-parameters
+
+HeaderFilterRegex: '^$'
+WarningsAsErrors: 'deprecated-declarations'
+FormatStyle: none

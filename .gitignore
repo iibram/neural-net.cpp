@@ -1,0 +1,13 @@
+# Build, Debug, & Cache Directories
+build*/
+debug*/
+.cache/
+
+# VS Code-Specific
+.vscode/
+*.code-workspace
+
+# System & OS Files
+*.txt
+.DS_Store
+Thumbs.db

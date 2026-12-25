@@ -1,0 +1,605 @@
+#include "net.hpp"
+
+#include <algorithm>
+#include <iostream>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <cctype>
+#include <chrono>
+#include <format>
+#include <cmath>
+
+
+// =======================================================================================================================================================
+// =======================================================================================================================================================
+// 																  STRUCT: L A Y E R
+// =======================================================================================================================================================
+// =======================================================================================================================================================
+
+/**
+ * @brief Constructs a Net::Layer.
+ * @note Layers are from the 1st hidden layer to output layer. Input is not a layer.
+ *
+ * @param in_size Predecessor neuron count.
+ * @param out_size Neuron count of this layer.
+ * @param act_fn Activation function of this layer.
+ * @param rng Mersenne twister engine (random device).
+ */
+Net::Layer::Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevice::LFSR& rnd_dvc)			  // std::mt19937& rng
+	: in_size(in_size), out_size(out_size),
+	  weights(in_size * out_size),
+	  bias(out_size, 1.0f), z(out_size, 0.0f), avg_loss(out_size, 0.0f), act_fn(act_fn)
+{
+	// ------------------------------------------------------------------
+	// const float base  = (act_fn == Activation::ReLU) ? 2.0f : 1.0f;
+	// const float limit = std::sqrt(base / static_cast<float>(in_size));
+
+	// std::uniform_real_distribution<float> dist(-limit, limit);
+	// rnd_dvc.salten_lfsr();
+
+	// for (float& w : weights)
+	// 	w = dist(rnd_dvc);
+	// ------------------------------------------------------------------
+
+	const float base  = (act_fn == Activation::ReLU) ? 2.0f : 1.0f;
+	const float scale = std::sqrt((3.0f * base) / static_cast<float>(in_size));			   // the variance of a uniform(-scale, scale) is scale^2 / 3
+
+	rnd_dvc.salten_lfsr();
+	for (float& w : weights)
+	{
+		w = scale * rnd_dvc.to_signed_float(rnd_dvc.next_lfsr32());
+	}
+}
+
+/**
+ * @brief Processes the forward pass to this layer.
+ *
+ * @param input Input or Z to each neurons of this layer.
+ */
+void Net::Layer::pass_forward(const std::vector<float>& inputs)
+{
+	for (size_t n = 0; n < out_size; ++n)				// --> for each neuron in this layer
+	{
+		avg_loss[n]	  = 0.0f;							// reset avg_loss for next backprop
+		z[n]		  = bias[n];						// preset z with bias
+		size_t offset = n * in_size;					// 1D weights vector offset
+
+		for (size_t i = 0; i < in_size; ++i)			// --> for each input to this neuron
+			z[n] += (weights[offset + i] * inputs[i]);
+
+		z[n] = activate(z[n], act_fn);
+	}
+}
+
+/**
+ * @brief Processes the backpropagation: Just for the 1st hidden layer.
+ *
+ * @param input Input to each neurons of this layer.
+ */
+void Net::Layer::back_prop(const std::vector<float>& inputs)
+{
+	for (size_t n = 0; n < out_size; ++n)						// --> for each neuron in this layer
+	{
+		size_t offset = n * in_size;							// 1D weights vector offset
+		avg_loss[n] *= activate_deriv(z[n], act_fn);			// derivate activation for this neuron
+
+		for (size_t i = 0; i < in_size; ++i)					// --> for each input to this neuron
+			weights[offset + i] += inputs[i] * avg_loss[n] * LEARN_RATE;
+
+		bias[n] += 1.0f * avg_loss[n] * LEARN_RATE;
+	}
+}
+
+/**
+ * @brief Processes the backpropagation: For all hidden layers, except 1st hidden layer.
+ *
+ * @param pred Predecessor hidden layer.
+ */
+void Net::Layer::back_prop(Layer& pred)
+{
+	for (size_t n = 0; n < out_size; ++n)						// --> for each neuron in this layer
+	{
+		size_t offset = n * in_size;							// 1D weights vector offset
+		avg_loss[n] *= activate_deriv(z[n], act_fn);			// derivate activation for this neuron
+
+		for (size_t i = 0; i < in_size; ++i)					// --> for each input to this neuron
+		{
+			pred.avg_loss[i] += weights[offset + i] * avg_loss[n];
+			weights[offset + i] += pred.z[i] * avg_loss[n] * LEARN_RATE;
+		}
+
+		bias[n] += 1.0f * avg_loss[n] * LEARN_RATE;
+	}
+}
+
+/**
+ * @brief Processes the backpropagation: Just for the output layer.
+ *
+ * @param pred The very last hidden layer.
+ * @param targets The targets values for each output neuron.
+ * @param ss `std::stringsstream` for adding infos of the output neurons.
+ * @param write_info Just when `true` info will be written.
+ * @return `float` average loss of all output neurons.
+ */
+float Net::Layer::back_prop(Layer& pred, const std::vector<float>& targets, std::stringstream& ss, bool write_info)
+{
+	std::vector<float> out_loss(out_size);
+	float avg_out_loss = 0.0f;									// average loss of all output neurons
+
+	for (size_t n = 0; n < out_size; ++n)						// --> for each neuron in the output layer
+	{
+		out_loss[n] = targets[n] - z[n];						// loss of each output neuron
+		avg_out_loss += fast_abs(out_loss[n]);					// fast custom abs(float) -> for the threshold calculation
+		size_t offset = n * in_size;							// 1D weights vector offset
+
+		avg_loss[n] *= activate_deriv(z[n], act_fn);			// derivate activation for this neuron
+
+		for (size_t i = 0; i < in_size; ++i)					// --> for each input to this Neuron
+		{
+			pred.avg_loss[i] += weights[offset + i] * out_loss[n];
+			weights[offset + i] += pred.z[i] * out_loss[n] * LEARN_RATE;
+		}
+
+		bias[n] += 1.0f * out_loss[n] * LEARN_RATE;
+	}
+
+	if (write_info)
+	{
+		ss << std::format(FMT_OUT, z, Net::FMT_DECS);
+		ss << std::format(FMT_LOSS, out_loss, Net::FMT_DECS);
+	}
+
+	return avg_out_loss;
+}
+
+/**
+ * @brief Performs and returns the corresponding activation value of the passed neurons Z-value.
+ *
+ * @param z The neurons Z-value to perform its activation.
+ * @param act The activation function of the layer where this neuron resides.
+ * @return The resulting `float` Z-value activated or not.
+ */
+float Net::Layer::activate(float z, Activation act)
+{
+	switch (act)
+	{
+		case Activation::ReLU:
+			return z > 0.0f ? z : 0.0f;
+		case Activation::Sigmoid:
+			return 1.0f / (1.0f + std::exp(-z));
+		case Activation::Linear:
+		default:				 return z;
+	}
+	return z;
+}
+
+/**
+ * @brief Performs and returns the corresponding derivated activation value of the passed neurons Z-value.
+ *
+ * @param z The neurons Z-value to perform its derivated activation.
+ * @param act The activation function of the layer where this neuron resides.
+ * @return The resulting `float` Z-value activated or not.
+ */
+float Net::Layer::activate_deriv(float z, Activation act)
+{
+	switch (act)
+	{
+		case Activation::ReLU:
+			return z > 0.0f ? 1.0f : 0.0f;
+		case Activation::Sigmoid:
+			return z * (1.0f - z);
+		case Activation::Linear:
+		default:				 return 1.0f;
+	}
+}
+
+
+// =======================================================================================================================================================
+// =======================================================================================================================================================
+// 																	  CLASS: N E T
+// =======================================================================================================================================================
+// =======================================================================================================================================================
+
+/**
+ * @brief Constructs a Net object.
+ *
+ * @param tplgy
+ * @param MAX_EPOCH
+ * @param rng
+ */
+Net::Net(std::string_view filename, const uint8_t EXP, const float THRESHOLD, const float LEARN_RATE)
+	: net_data_(fs::path{ PROJECT_ROOT_DIR } / "net_data" / filename)
+{
+	Net::EXP			= EXP;
+	Net::MAX_EPOCH		= 1ULL << EXP;
+	Net::THRESHOLD		= THRESHOLD;
+	Net::LEARN_RATE		= LEARN_RATE;
+	Net::STAGNATION_EPS = THRESHOLD * EPS_RATE;
+
+	std::string str		 = std::to_string(THRESHOLD);
+	const size_t dot_pos = str.find('.');
+	str					 = str.substr(dot_pos, std::string::npos);
+	uint8_t fmt_decs	 = 0;
+
+	while (str.at(fmt_decs) < 49)
+		++fmt_decs;
+
+	Net::FMT_DECS = fmt_decs + 1;
+
+	if (!parse_file())
+	{
+		std::exit(1);
+	}
+	build_net();
+}
+
+/**
+ * @brief Builds the net according to its topology.
+ * @note Is called also when the last training of this net is quit early by registering a delta loss of >= 0.5f (max_loss - min_loss),
+ * which means some values stuck in wrong minima and the net is unable to learn.
+ */
+void Net::build_net()
+{
+	layers_.clear();
+	layers_.reserve(topology_.size() - 1);
+
+	for (size_t i = 1; i < topology_.size(); ++i)
+		layers_.push_back(Layer(topology_[i - 1], topology_[i], actFns_[i - 1], rnd_dvc_));
+
+	run_training();
+}
+
+/**
+ * @brief Performs the whole training of the net, including text output and time measurement. Also detects varoius special cases while training and
+ * manages clever early exits; such as a successfuly training (max_loss < THRESHOLD), net is stuck in a wrong minima or there is no any change in
+ * the loss values between two epochs. The net restarts the training automaticaly and tries to train with another random seed.
+ * @note Text is output by a single call at the end of the training. The below selected epochs are collected to a `std::stringstream` for output:
+ * 1st epoch, from 2^10 to 2^20 and according to `MAX_EPOCH` and `THRESHOLD`, when learned or regular ending.
+ */
+void Net::run_training()
+{
+	const auto t_start = std::chrono::steady_clock::now();
+
+	float max_loss = 1.0f, min_loss = 0.0f, tmp_loss = 0.0f, last_loss = 0.0f;
+	bool train_success	  = false;
+	bool restart_train	  = false;
+	bool stagnant_plateau = false;
+	size_t epoch		  = 1;
+
+	// ==================================================================================================================================
+	// 												  E P O C H   T R A I N I N G   L O O P
+	// ==================================================================================================================================
+	for (epoch = 1; epoch <= MAX_EPOCH; ++epoch)
+	{
+		bool write_info = false;
+		uint8_t bit		= 0;
+
+		if (max_loss < THRESHOLD)
+		{
+			train_success = true;
+			write_info	  = true;
+		}
+
+		if (!train_success)
+		{
+			if (std::has_single_bit(epoch))										// exactly one bit set -> epoch is a true power of two (> 0)
+			{
+				bit = static_cast<uint8_t>(std::countr_zero(epoch));			// index of the set bit == exponent
+
+				if (bit > 13)
+				{
+					stagnant_plateau = ((fast_abs(last_loss - max_loss)) <= STAGNATION_EPS);
+					restart_train	 = ((max_loss - min_loss) >= 0.5f || stagnant_plateau);
+				}
+
+				write_info = (bit == 0 || bit > 9);
+				last_loss  = max_loss;
+			}
+		}
+		if (restart_train) break;
+
+		if (write_info)
+			ss_ << std::format(FMT_EPOCH, epoch);
+
+		rnd_dvc_.salten_lfsr();
+		std::shuffle(samples_.begin(), samples_.end(), rnd_dvc_);			 // shuffle
+		max_loss = 0.0f;													 // reset max loss
+		tmp_loss = 0.0f;													 // reset tmp loss
+
+		// -------------------------------------------------------------------------------------------
+		// 										The Actual Training
+		// -------------------------------------------------------------------------------------------
+		for (Sample& smpl : samples_)
+		{
+			if (write_info)
+				ss_ << std::format(FMT_INPUT, smpl.inputs, smpl.targets);
+
+			// ---------------------------------------------------------------------------------
+			// 								 F O R W A R D   P A S S
+			// ---------------------------------------------------------------------------------
+			// -------- Hidden Layer 0 ---------
+			layers_[0].pass_forward(smpl.inputs);
+
+			// ------ any other layer > 0 ------
+			for (size_t i = 1; i < layers_.size(); ++i)
+				layers_[i].pass_forward(layers_[i - 1].z);
+
+			// ---------------------------------------------------------------------------------
+			// 							 B A C K   P R O P A G A T I O N
+			// ---------------------------------------------------------------------------------
+			size_t last = layers_.size() - 1;
+
+			// -------- Output layer --------
+			tmp_loss = layers_[last].back_prop(layers_[last - 1], smpl.targets, ss_, write_info);
+
+			if (tmp_loss > max_loss) max_loss = tmp_loss;
+			if (tmp_loss < min_loss) min_loss = tmp_loss;
+
+			// ---- any Hidden layer > 0 ----
+			for (size_t i = last -= 1; i > 0; --i)
+				layers_[i].back_prop(layers_[i - 1]);
+
+			// ------- Hidden Layer 0 -------
+			layers_[0].back_prop(smpl.inputs);
+		}
+		// -------------------------------------------------------------------------------------------
+
+		if (train_success || stagnant_plateau) break;
+	}
+	// ==================================================================================================================================
+
+	if (restart_train)
+	{
+		++restart_count_;
+		ss_.str("");
+		ss_.clear();
+		build_net();
+		return;
+	}
+
+	const auto t_stop = std::chrono::steady_clock::now();
+	const double ms	  = std::chrono::duration<double, std::milli>(t_stop - t_start).count();
+
+	// if (stagnant_plateau)
+	// {
+	// 	ss_ << std::format(FMT_EARLY_X, epoch, THRESHOLD, LEARN_RATE)
+	// 		<< std::format(FMT_TIMING, ms, (ms * INV_1000));
+	// }
+	if (train_success)
+	{
+		ss_ << std::format(FMT_SUCCESS, epoch, THRESHOLD, LEARN_RATE)
+			<< std::format(FMT_TIMING, ms, (ms * INV_1000));
+	}
+	else
+	{
+		ss_ << std::format(FMT_REGULAR, MAX_EPOCH, THRESHOLD, LEARN_RATE)
+			<< std::format(FMT_TIMING, ms, (ms * INV_1000));
+	}
+	if (restart_count_ > 0)
+		ss_ << std::format(FMT_RESTART, restart_count_);
+
+	std::cout << ss_.str();
+	ss_.str("");
+	ss_.clear();
+
+	store_weights();
+}
+
+/**
+ * @brief Stores the weights after a successful training
+ */
+void Net::store_weights()
+{
+	size_t last = layers_.size() - 1;
+
+	for (size_t l = 0; l < layers_.size(); ++l)
+	{
+		size_t neurons = layers_[l].out_size;
+		size_t inputs  = layers_[l].in_size;
+
+		if (l == last)
+			ss_ << std::format("{}\n{:>29}{}", BAR, "output layer", BAR);
+		else
+			ss_ << std::format("{}\n{:>28}{:0>3}{}", BAR, "hidden layer ", l, BAR);
+
+		for (size_t n = 0; n < neurons; ++n)			// for each neuron of this layer
+		{
+			size_t off = n * inputs;
+
+			ss_ << std::format("\nneuron {:0>3} - [Bias: {:+.5f}]:\n-----------------------------\n", n, layers_[l].bias[n]);
+
+			for (size_t i = 0; i < inputs; ++i)			   // for each input (weight) to this layer
+			{
+				ss_ << std::format("{:+.5f}  ", layers_[l].weights[off + i]);
+			}
+			ss_ << "\n";
+		}
+	}
+
+	std::cout << ss_.str();
+	ss_.str("");
+	ss_.clear();
+}
+
+
+// =======================================================================================================================================================
+// 															 Helper Functions (class: Net)
+// =======================================================================================================================================================
+
+bool Net::parse_file()
+{
+	std::ifstream file(net_data_);
+
+	if (!file.is_open())
+	{
+		std::cerr << "Error: Could not open .ini-file: " << net_data_ << "\n";
+		return false;
+	}
+
+	topology_.clear();
+	actFns_.clear();
+	samples_.clear();
+
+	std::string section;
+	std::string line;
+	size_t line_no = 0;
+
+	// ---------------------------------------------------------------------------------------------------
+	// 								Parsing the .ini-file and collecting data
+	// ---------------------------------------------------------------------------------------------------
+	while (std::getline(file, line))
+	{
+		++line_no;
+
+		// cutting off inline comments (# or ;)
+		const size_t comment_pos = line.find_first_of("#;");
+
+		if (comment_pos != std::string::npos)
+			line = line.substr(0, comment_pos);
+
+		line = trim(line);
+
+		if (line.empty())
+			continue;
+
+		// Section detection ([net] | [samples])
+		if (line.front() == '[' && line.back() == ']')
+		{
+			section = to_lower(trim(line.substr(1, line.size() - 2)));
+			continue;
+		}
+
+		if (section == "net")
+		{
+			const size_t eq_pos = line.find('=');
+			if (eq_pos == std::string::npos)
+			{
+				std::cerr << "Warning on line " << line_no << ": Missing '=' in [net]!\n";
+				continue;
+			}
+
+			const std::string key = to_lower(trim(line.substr(0, eq_pos)));
+			const std::string val = trim(line.substr(eq_pos + 1));
+			std::istringstream iss(val);
+
+			if (key == "topology")
+			{
+				size_t dim = 0;
+				while (iss >> dim)
+				{
+					topology_.push_back(dim);
+				}
+			}
+
+			else if (key == "act_code")
+			{
+				short act_code			 = 0;
+				Layer::Activation act_fn = Layer::Activation::Linear;
+
+				while (iss >> act_code)
+				{
+					switch (act_code)
+					{
+						case 0:	 actFns_.push_back(Layer::Activation::ReLU); break;
+						case 1:	 actFns_.push_back(Layer::Activation::Sigmoid); break;
+						case 2:
+						default: actFns_.push_back(Layer::Activation::Linear); break;
+					}
+				}
+			}
+		}
+
+		else if (section == "samples")
+		{
+			const size_t arrow_pos = line.find("->");
+			if (arrow_pos == std::string::npos)
+			{
+				std::cerr << "Warning on line " << line_no << ": Missing '->' in [samples]!\n";
+				return false;
+			}
+
+			const std::string lhs = trim(line.substr(0, arrow_pos));
+			const std::string rhs = trim(line.substr(arrow_pos + 2));
+
+			// Sample s;
+			Sample s;
+			std::istringstream in_stream(lhs);
+			std::istringstream out_stream(rhs);
+
+			float v = 0.0f;
+			while (in_stream >> v)
+				s.inputs.push_back(v);
+
+			while (out_stream >> v)
+				s.targets.push_back(v);
+
+			if (s.inputs.empty() || s.targets.empty())
+			{
+				std::cerr << "Error on line " << line_no << ": Empty input or target list!\n";
+				return false;
+			}
+
+			samples_.push_back(std::move(s));
+		}
+	}
+
+	// ---------------------------------------------------------------------------------------------------
+	// 										Validation of the net
+	// ---------------------------------------------------------------------------------------------------
+	const size_t num_layers	  = topology_.size() - 1;
+	const size_t samples_size = samples_.size();
+
+	if (num_layers == 0 || samples_.empty())
+	{
+		std::cerr << "Error: Invalid topology or no samples loaded!\n";
+		return false;
+	}
+
+	if (actFns_.empty() || actFns_.size() != num_layers)
+	{
+		std::cerr << "Error: Invalid topology, activation functions doesn't match the number of layers!\n";
+		return false;
+	}
+
+	// Check sample dimensions against the first and last layer
+	const size_t expected_in  = topology_.front();
+	const size_t expected_out = topology_.back();
+
+	for (size_t i = 0; i < samples_size; ++i)
+	{
+		if (samples_[i].inputs.size() != expected_in || samples_[i].targets.size() != expected_out)
+		{
+			std::cerr << "Error: Sample " << i << " does not match topology (" << expected_in << " -> " << expected_out << ")\n";
+			return false;
+		}
+	}
+
+	return true;
+}
+
+std::string Net::to_lower(std::string s)
+{
+	for (char& c : s)
+	{
+		if (c >= 'A' && c <= 'Z') c += 32;
+	}
+	return s;
+}
+
+std::string Net::trim(const std::string& s)
+{
+	size_t start = 0, end = s.size();
+
+	while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start])))
+	{
+		++start;
+	}
+
+	while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1])))
+	{
+		--end;
+	}
+
+	return s.substr(start, end - start);
+}
