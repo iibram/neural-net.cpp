@@ -9,5 +9,6 @@ debug*/
 
 # System & OS Files
 *.txt
+!CMakeLists.txt
 .DS_Store
 Thumbs.db
