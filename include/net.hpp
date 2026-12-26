@@ -27,8 +27,10 @@ public:
 
 
 private:
+	using Clock		= std::chrono::steady_clock;
+	using TimePoint = Clock::time_point;
+
 	static inline constexpr std::string_view FMT_SUCCESS = "\nTraining SUCCESS ==> @epoch: {}, @threshold: {:.6f}, @learning rate: {:.3f}.\n";
-	// static inline constexpr std::string_view FMT_EARLY_X = "\nEarly Exit! (no diff in loss) ==> @epoch: {}, @threshold: {:.6f}, @learning rate: {:.3f},\n";
 	static inline constexpr std::string_view FMT_REGULAR = "\nRegular end by MAX_EPOCH ==> @epoch: {}, @threshold: {:.6f}, @learning rate: {:.3f},\n";
 	static inline constexpr std::string_view FMT_TIMING	 = "Training time: {:.3f} ms ({:.2f} s).\n";
 	static inline constexpr std::string_view FMT_RESTART = "Training was restarted {} time(s).\n";
@@ -38,16 +40,24 @@ private:
 	static inline constexpr std::string_view FMT_INPUT	 = "smpl: {}   trgt: {}   ";
 	static inline constexpr std::string_view BAR		 = "\n==============================================";
 
-	static inline constexpr double INV_1000 = 1.0 / 1000.0;
-	static inline constexpr float EPS_RATE	= 0.175f;
+	static inline constexpr double INV_1000		 = 1.0 / 1000.0;
+	static inline constexpr float EPS_RATE		 = 0.175f;
+	static inline constexpr uint32_t MAX_WEIGHTS = 1 << 10;
 
 
-	static inline uint8_t EXP;					   // exponent of the maximum epoch count 2^EXP
-	static inline size_t MAX_EPOCH;				   // maximum epoch count to train
-	static inline float THRESHOLD;				   // threshold for each output neuron that must be fallen below
-	static inline float LEARN_RATE;				   // learing rate of the net
-	static inline float STAGNATION_EPS;			   // threshold for each output neuron that must be fallen below
-	static inline uint8_t FMT_DECS;				   // amount of decimals to format the loss values (dependant on `THRESHOLD`)
+	static inline uint8_t EXP;									   // exponent of the maximum epoch count 2^EXP
+	static inline size_t MAX_EPOCH;								   // maximum epoch count to train
+	static inline float THRESHOLD;								   // threshold for each output neuron that must be fallen below
+	static inline float LEARN_RATE;								   // learing rate of the net
+	static inline float STAGNATION_EPS;							   // threshold for each output neuron that must be fallen below
+	static inline uint8_t FMT_DECS;								   // amount of decimals to format the loss values (dependant on `THRESHOLD`)
+
+	static inline constexpr uint8_t SUCCESS	 = 1u << 0;			   // training has ended successfully
+	static inline constexpr uint8_t RESTART	 = 1u << 1;			   // training must be restarted
+	static inline constexpr uint8_t STAGNANT = 1u << 2;			   // training has stagnated at a plateau
+	static inline constexpr uint8_t LOG_OSS	 = 1u << 3;			   // LOGs are to write
+	static inline constexpr uint8_t FULL_OUT = 1u << 4;			   // printing full output (when counted weights <= MAX_WEIGHTS)
+
 
 	struct Sample
 	{
@@ -64,15 +74,16 @@ private:
 			Linear	= 2
 		};
 
-		Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevice::LFSR& rnd_dvc);			   // std::mt19937& rng
+		Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevice::LFSR& rnd_dvc);
 
 		void pass_forward(const std::vector<float>& inputs);
 		void back_prop(const std::vector<float>& inputs);
 		void back_prop(Layer& pred);
-		float back_prop(Layer& pred, const std::vector<float>& targets, std::stringstream& ss, bool write_info = false);
+		float back_prop(Layer& pred, const std::vector<float>& targets, std::ostringstream& oss, bool write_info = false);
 
 		float activate(float z, Activation act);
 		float activate_deriv(float z, Activation act);
+		void reset_values(RandomDevice::LFSR& rnd_dvc);
 
 		std::vector<float> weights;				// weights between predecessor neurons to this layers neurons
 		std::vector<float> bias;				// this layers each neurons: bias
@@ -83,9 +94,7 @@ private:
 		Activation act_fn;						// this layers activation function
 	};
 
-	// std::random_device rd_;							   // random device
-	// std::mt19937 rng_{ rd_() };						   // mersenne twisted (random device)
-	std::stringstream ss_;							   // string stream
+	std::ostringstream oss_;						   // output string stream
 	fs::path net_data_;								   // net_data
 
 	std::vector<size_t> topology_;					   // the topology of this net (input, hidden_0, ..., hidden_n, output)
@@ -93,12 +102,14 @@ private:
 	std::vector<Sample> samples_;					   // all possible combinations of {input & target} of this net (will be shuffled each epoch)
 	std::vector<Layer::Activation> actFns_;			   // activation functions
 	RandomDevice::LFSR rnd_dvc_ = {};				   // custom random device based on lfsr
+	TimePoint t_start_			= {};				   // start time of the first training loop
 	uint8_t restart_count_		= 0;				   // counter for the net restarts
+	uint8_t state_				= 0;
 
 
 	void build_net();
 	void run_training();
-	void store_weights();
+	void print_output();
 
 	bool parse_file();
 	std::string to_lower(std::string s);

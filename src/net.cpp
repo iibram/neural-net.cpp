@@ -24,12 +24,22 @@
  * @param in_size Predecessor neuron count.
  * @param out_size Neuron count of this layer.
  * @param act_fn Activation function of this layer.
- * @param rng Mersenne twister engine (random device).
+ * @param rnd_dvc A custom random device based on LFSR.
  */
-Net::Layer::Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevice::LFSR& rnd_dvc)			  // std::mt19937& rng
+Net::Layer::Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevice::LFSR& rnd_dvc)
 	: in_size(in_size), out_size(out_size),
 	  weights(in_size * out_size),
-	  bias(out_size, 1.0f), z(out_size, 0.0f), avg_loss(out_size, 0.0f), act_fn(act_fn)
+	  bias(out_size), z(out_size), avg_loss(out_size), act_fn(act_fn)
+{
+	reset_values(rnd_dvc);
+}
+
+/**
+ * @brief Initializes/Resets the incoming weights to this layer and the bias of each neuron.
+ *
+ * @param rnd_dvc A custom random device based on LFSR.
+ */
+void Net::Layer::reset_values(RandomDevice::LFSR& rnd_dvc)
 {
 	// ------------------------------------------------------------------
 	// const float base  = (act_fn == Activation::ReLU) ? 2.0f : 1.0f;
@@ -47,9 +57,11 @@ Net::Layer::Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevi
 
 	rnd_dvc.salten_lfsr();
 	for (float& w : weights)
-	{
 		w = scale * rnd_dvc.to_signed_float(rnd_dvc.next_lfsr32());
-	}
+
+	std::ranges::fill(avg_loss, 0.0f);
+	std::ranges::fill(bias, 1.0f);
+	std::ranges::fill(z, 0.0f);
 }
 
 /**
@@ -119,10 +131,10 @@ void Net::Layer::back_prop(Layer& pred)
  * @param pred The very last hidden layer.
  * @param targets The targets values for each output neuron.
  * @param ss `std::stringsstream` for adding infos of the output neurons.
- * @param write_info Just when `true` info will be written.
+ * @param log_oss Just when `true` info will be written.
  * @return `float` average loss of all output neurons.
  */
-float Net::Layer::back_prop(Layer& pred, const std::vector<float>& targets, std::stringstream& ss, bool write_info)
+float Net::Layer::back_prop(Layer& pred, const std::vector<float>& targets, std::ostringstream& oss, bool log_oss)
 {
 	std::vector<float> out_loss(out_size);
 	float avg_out_loss = 0.0f;									// average loss of all output neurons
@@ -144,10 +156,10 @@ float Net::Layer::back_prop(Layer& pred, const std::vector<float>& targets, std:
 		bias[n] += 1.0f * out_loss[n] * LEARN_RATE;
 	}
 
-	if (write_info)
+	if (log_oss)
 	{
-		ss << std::format(FMT_OUT, z, Net::FMT_DECS);
-		ss << std::format(FMT_LOSS, out_loss, Net::FMT_DECS);
+		oss << std::format(FMT_OUT, z, Net::FMT_DECS);
+		oss << std::format(FMT_LOSS, out_loss, Net::FMT_DECS);
 	}
 
 	return avg_out_loss;
@@ -235,53 +247,63 @@ Net::Net(std::string_view filename, const uint8_t EXP, const float THRESHOLD, co
 }
 
 /**
- * @brief Builds the net according to its topology.
- * @note Is called also when the last training of this net is quit early by registering a delta loss of >= 0.5f (max_loss - min_loss),
- * which means some values stuck in wrong minima and the net is unable to learn.
+ * @brief Builds the neural net according to its topology and starts its training. Also controls possible restarts of the training accoring to `state_`.
+ *
+ * @note At a restart the values of each layer (weights, bias, avg_loss, z) and the training flags (`state_`) are reset, except `FULL_OUT` which is set
+ * once by the parser. The training ends when `SUCCESS` or the `MAX_EPOCH` is hit.
  */
 void Net::build_net()
 {
-	layers_.clear();
-	layers_.reserve(topology_.size() - 1);
-
 	for (size_t i = 1; i < topology_.size(); ++i)
 		layers_.push_back(Layer(topology_[i - 1], topology_[i], actFns_[i - 1], rnd_dvc_));
 
-	run_training();
+
+	// -------------------------------------
+	//		   Restart control loop
+	// -------------------------------------
+	while (run_training(), state_ & RESTART)
+	{
+		++restart_count_;
+		oss_.str("");
+		oss_.clear();
+
+		state_ &= FULL_OUT;
+
+		for (Layer& lyr : layers_)
+			lyr.reset_values(rnd_dvc_);
+	}
 }
 
 /**
  * @brief Performs the whole training of the net, including text output and time measurement. Also detects varoius special cases while training and
  * manages clever early exits; such as a successfuly training (max_loss < THRESHOLD), net is stuck in a wrong minima or there is no any change in
- * the loss values between two epochs. The net restarts the training automaticaly and tries to train with another random seed.
- * @note Text is output by a single call at the end of the training. The below selected epochs are collected to a `std::stringstream` for output:
- * 1st epoch, from 2^10 to 2^20 and according to `MAX_EPOCH` and `THRESHOLD`, when learned or regular ending.
+ * the loss values between two epochs. The net restarts the training automaticaly (by `build_net()`) and tries to train with another random seed.
+ *
+ * @note Text is output by a single call at the end of the training. The below selected epochs are collected to an `std::ostringstream` for output:
+ * 1st epoch, from 2^10 and above according to `EXP` respectively `MAX_EPOCH`, when learned or regular ending.
  */
 void Net::run_training()
 {
-	const auto t_start = std::chrono::steady_clock::now();
+	if (restart_count_ == 0) t_start_ = Clock::now();
 
 	float max_loss = 1.0f, min_loss = 0.0f, tmp_loss = 0.0f, last_loss = 0.0f;
-	bool train_success	  = false;
-	bool restart_train	  = false;
-	bool stagnant_plateau = false;
-	size_t epoch		  = 1;
+	size_t epoch = 1;
 
 	// =====================================================================================================================================
 	// 													E P O C H   T R A I N I N G   L O O P
 	// =====================================================================================================================================
 	for (epoch = 1; epoch <= MAX_EPOCH; ++epoch)
 	{
-		bool write_info = false;
-		uint8_t bit		= 0;
+		state_ &= ~LOG_OSS;
+		uint8_t bit = 0;
 
 		if (max_loss < THRESHOLD)
 		{
-			train_success = true;
-			write_info	  = true;
+			state_ |= SUCCESS;
+			state_ |= LOG_OSS;
 		}
 
-		if (!train_success)
+		if (!(state_ & SUCCESS))
 		{
 			if (std::has_single_bit(epoch))										// exactly one bit set -> epoch is a true power of two (> 0)
 			{
@@ -289,18 +311,18 @@ void Net::run_training()
 
 				if (bit > 13)
 				{
-					stagnant_plateau = ((fast_abs(last_loss - max_loss)) <= STAGNATION_EPS);
-					restart_train	 = ((max_loss - min_loss) >= 0.5f || stagnant_plateau);
+					if ((fast_abs(last_loss - max_loss)) <= STAGNATION_EPS) state_ |= STAGNANT;
+					if ((max_loss - min_loss) >= 0.5f || state_ & STAGNANT) state_ |= RESTART;
 				}
 
-				write_info = (bit == 0 || bit > 9);
-				last_loss  = max_loss;
+				if ((state_ & FULL_OUT) && (bit == 0 || bit > 9)) state_ |= LOG_OSS;
+				last_loss = max_loss;
 			}
 		}
-		if (restart_train) break;
+		if (state_ & RESTART) return;
 
-		if (write_info)
-			ss_ << std::format(FMT_EPOCH, epoch);
+		if (state_ & LOG_OSS)
+			oss_ << std::format(FMT_EPOCH, epoch);
 
 		rnd_dvc_.salten_lfsr();
 		std::shuffle(samples_.begin(), samples_.end(), rnd_dvc_);			 // shuffle
@@ -312,8 +334,8 @@ void Net::run_training()
 		// -----------------------------------------------------------------------------------------------
 		for (Sample& smpl : samples_)
 		{
-			if (write_info)
-				ss_ << std::format(FMT_INPUT, smpl.inputs, smpl.targets);
+			if (state_ & LOG_OSS)
+				oss_ << std::format(FMT_INPUT, smpl.inputs, smpl.targets);
 
 			// -------------------------------------------------------------------------------------
 			// 								  F O R W A R D   P A S S
@@ -331,7 +353,7 @@ void Net::run_training()
 			size_t last = layers_.size() - 1;
 
 			// -------- Output layer --------
-			tmp_loss = layers_[last].back_prop(layers_[last - 1], smpl.targets, ss_, write_info);
+			tmp_loss = layers_[last].back_prop(layers_[last - 1], smpl.targets, oss_, (state_ & LOG_OSS));
 
 			if (tmp_loss > max_loss) max_loss = tmp_loss;
 			if (tmp_loss < min_loss) min_loss = tmp_loss;
@@ -345,81 +367,69 @@ void Net::run_training()
 		}
 		// -----------------------------------------------------------------------------------------------
 
-		if (train_success || stagnant_plateau) break;
+		if (state_ & SUCCESS) break;
 	}
 	// =====================================================================================================================================
 
-	if (restart_train)
-	{
-		++restart_count_;
-		ss_.str("");
-		ss_.clear();
-		build_net();
-		return;
-	}
+	const auto t_stop = Clock::now();
+	const double ms	  = std::chrono::duration<double, std::milli>(t_stop - t_start_).count();
 
-	const auto t_stop = std::chrono::steady_clock::now();
-	const double ms	  = std::chrono::duration<double, std::milli>(t_stop - t_start).count();
-
-	// if (stagnant_plateau)
-	// {
-	// 	ss_ << std::format(FMT_EARLY_X, epoch, THRESHOLD, LEARN_RATE)
-	// 		<< std::format(FMT_TIMING, ms, (ms * INV_1000));
-	// }
-	if (train_success)
+	if (state_ & SUCCESS)
 	{
-		ss_ << std::format(FMT_SUCCESS, epoch, THRESHOLD, LEARN_RATE)
-			<< std::format(FMT_TIMING, ms, (ms * INV_1000));
+		oss_ << std::format(FMT_SUCCESS, epoch, THRESHOLD, LEARN_RATE)
+			 << std::format(FMT_TIMING, ms, (ms * INV_1000));
 	}
 	else
 	{
-		ss_ << std::format(FMT_REGULAR, MAX_EPOCH, THRESHOLD, LEARN_RATE)
-			<< std::format(FMT_TIMING, ms, (ms * INV_1000));
+		oss_ << std::format(FMT_REGULAR, MAX_EPOCH, THRESHOLD, LEARN_RATE)
+			 << std::format(FMT_TIMING, ms, (ms * INV_1000));
 	}
 	if (restart_count_ > 0)
-		ss_ << std::format(FMT_RESTART, restart_count_);
+		oss_ << std::format(FMT_RESTART, restart_count_);
 
-	std::cout << ss_.str();
-	ss_.str("");
-	ss_.clear();
 
-	store_weights();
+	return print_output();
 }
 
 /**
- * @brief Stores the weights after a successful training
+ * @brief Appends the weights and bias values to the `stringstream` after a successful training and prints the whole output at once
  */
-void Net::store_weights()
+void Net::print_output()
 {
-	size_t last = layers_.size() - 1;
-
-	for (size_t l = 0; l < layers_.size(); ++l)
+	if ((state_ & FULL_OUT) && (state_ & LOG_OSS))
 	{
-		size_t neurons = layers_[l].out_size;
-		size_t inputs  = layers_[l].in_size;
+		size_t last = layers_.size() - 1;
 
-		if (l == last)
-			ss_ << std::format("{}\n{:>29}{}", BAR, "output layer", BAR);
-		else
-			ss_ << std::format("{}\n{:>28}{:0>3}{}", BAR, "hidden layer ", l, BAR);
+		oss_ << "\n";
 
-		for (size_t n = 0; n < neurons; ++n)			// for each neuron of this layer
+		for (size_t l = 0; l < layers_.size(); ++l)
 		{
-			size_t off = n * inputs;
+			size_t neurons = layers_[l].out_size;
+			size_t inputs  = layers_[l].in_size;
 
-			ss_ << std::format("\nneuron {:0>3} - [Bias: {:+.5f}]:\n-----------------------------\n", n, layers_[l].bias[n]);
+			if (l == last)
+				oss_ << std::format("{}\n{:>29}{}", BAR, "output layer", BAR);
+			else
+				oss_ << std::format("{}\n{:>28}{:0>3}{}", BAR, "hidden layer ", l, BAR);
 
-			for (size_t i = 0; i < inputs; ++i)			   // for each input (weight) to this layer
+			for (size_t n = 0; n < neurons; ++n)			// for each neuron of this layer
 			{
-				ss_ << std::format("{:+.5f}  ", layers_[l].weights[off + i]);
+				size_t off = n * inputs;
+
+				oss_ << std::format("\nneuron {:0>3} - [Bias: {:+.5f}]:\n-----------------------------\n", n, layers_[l].bias[n]);
+
+				for (size_t i = 0; i < inputs; ++i)			   // for each input (weight) to this layer
+				{
+					oss_ << std::format("{:+.5f}  ", layers_[l].weights[off + i]);
+				}
+				oss_ << "\n";
 			}
-			ss_ << "\n";
 		}
 	}
 
-	std::cout << ss_.str();
-	ss_.str("");
-	ss_.clear();
+	std::cout << oss_.str();
+	oss_.str("");
+	oss_.clear();
 }
 
 
@@ -440,6 +450,7 @@ bool Net::parse_file()
 	topology_.clear();
 	actFns_.clear();
 	samples_.clear();
+	uint64_t total_weights = 1;
 
 	std::string section;
 	std::string line;
@@ -489,6 +500,7 @@ bool Net::parse_file()
 				while (iss >> dim)
 				{
 					topology_.push_back(dim);
+					total_weights *= dim;
 				}
 			}
 
@@ -574,6 +586,8 @@ bool Net::parse_file()
 			return false;
 		}
 	}
+
+	if (total_weights <= MAX_WEIGHTS) state_ |= FULL_OUT;
 
 	return true;
 }
