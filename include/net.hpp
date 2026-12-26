@@ -47,7 +47,7 @@ private:
 	static inline float THRESHOLD;				   // threshold for each output neuron that must be fallen below
 	static inline float LEARN_RATE;				   // learing rate of the net
 	static inline float STAGNATION_EPS;			   // threshold for each output neuron that must be fallen below
-	static inline uint8_t FMT_DECS;				   // amount of decimals to format the loss values (related to `THRESHOLD`)
+	static inline uint8_t FMT_DECS;				   // amount of decimals to format the loss values (dependant on `THRESHOLD`)
 
 	struct Sample
 	{
@@ -64,8 +64,7 @@ private:
 			Linear	= 2
 		};
 
-		// Layer(size_t in_size, size_t out_size, Activation act_fn, std::mt19937& rng);
-		Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevice::LFSR& rnd_dvc);
+		Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevice::LFSR& rnd_dvc);			   // std::mt19937& rng
 
 		void pass_forward(const std::vector<float>& inputs);
 		void back_prop(const std::vector<float>& inputs);

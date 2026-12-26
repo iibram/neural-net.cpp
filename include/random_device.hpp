@@ -10,7 +10,7 @@ namespace RandomDevice
 {
 	/**
 	 * @brief A very lightweight random bit generator based on LFSR.
-	 * @note Implements the `std::uniform_random_bit_generator<T>` interface. So it can be used in many <random> based functions.
+	 * @note Implements the `std::uniform_random_bit_generator` interface. So it can be used in <random> based functions.
 	 */
 	struct LFSR
 	{
@@ -18,7 +18,7 @@ namespace RandomDevice
 		using TimePoint = std::chrono::time_point<Clock, std::chrono::nanoseconds>;
 
 		// =========================================================================
-		// 		   Implementing the _UniformRandomNumberGenerator interface
+		// 		Implementing the `std::uniform_random_bit_generator` interface
 		// =========================================================================
 		using result_type = uint32_t;
 		static constexpr result_type min() noexcept { return 1u; }
@@ -113,7 +113,7 @@ namespace RandomDevice
 	};
 
 	/**
-	 * @brief Assertion for the correct implementation of a `std::std::uniform_random_bit_generator<T>`.
+	 * @brief Assertion for the correct implementation of a `std::std::uniform_random_bit_generator`.
 	 */
 	static_assert(std::uniform_random_bit_generator<LFSR>);
 }

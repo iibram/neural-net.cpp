@@ -1,5 +1,5 @@
 # ==============================================================================
-# SDL-Lyte: Common General Format Settings
+# Common General Format Settings
 # ==============================================================================
 # DisableFormat: true
 
@@ -30,31 +30,31 @@ AllowShortIfStatementsOnASingleLine: true
 AllowShortCaseLabelsOnASingleLine: true
 AllowShortEnumsOnASingleLine: true
 
-# Zuweisungen (z.B. Enums) über Leerzeilen & Kommentare hinweg ausrichten
+# Align assignments (e.g., enums) across blank lines and comments
 AlignConsecutiveAssignments:
   Enabled: true
-  AcrossEmptyLines: false  # testen
+  AcrossEmptyLines: false  # testing
   AcrossComments: true
 
-# Kommentare am Zeilenende über Leerzeilen hinweg ausrichten
+# Align end-of-line comments across blank lines
 AlignTrailingComments:
   Kind: Always
   OverEmptyLines: 1
 
-# Richtet den Code NACH dem Doppelpunkt tabellarisch aus
+# Align the code after the colon in a tabular format
 AlignConsecutiveShortCaseStatements:
   Enabled: true
   AcrossEmptyLines: true
   AcrossComments: true
 
-# Richtet Spalten in geschweiften Klammern tabellarisch aus
+# Aligns columns within curly braces in a tabular format
 AlignArrayOfStructures: Right
 
-# Verhindert, dass Clang-Format die Matrix in eine lange Zeile quetscht
-Cpp11BracedListStyle: false		# testen
+# Prevents Clang-Format from squashing the matrix into a single long line
+Cpp11BracedListStyle: false		# testing
 
 # ------------------------------------------------------------------------------
-# SDL-Lyte: Custom "Allman" Style Formatting Profile
+# Custom "Allman" Style Formatting Profile
 # Purpose: Strong readability and nice, clean alignment for C/C++ low-level code
 # ------------------------------------------------------------------------------
 BreakBeforeBraces: Custom
@@ -75,12 +75,3 @@ BraceWrapping:
   SplitEmptyNamespace: false
 
 AllowShortBlocksOnASingleLine: Empty
-
-# ------------------------------------------------------------------------------
-# SDL-Lyte: Low Level C/C++ Code Formatting Profile
-# Purpose: Stable, clean alignment for C/C++ low-level code without breaks
-# ------------------------------------------------------------------------------
-# AlignConsecutiveDeclarations:
-#   Enabled: true
-#   AcrossEmptyLines: false
-#   PadOperators: true

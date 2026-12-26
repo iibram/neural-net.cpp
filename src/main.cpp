@@ -5,8 +5,6 @@
 #include <cstdlib>
 
 
-// constexpr std::string_view title = " step | current LFSR | delta_t | float val\n---------------------------------------------\n";
-
 
 int main(int argc, char* argv[])
 {
@@ -88,22 +86,12 @@ int main(int argc, char* argv[])
 		}
 	}
 
+	// ==========================================
+	// Starts the software (build, train, output)
+	// ==========================================
+
 	Net net(filename, EXP, THRESHOLD, LEARN_RATE);
 
-	// =============================================================
-
-	// RandomDevice::LFSR lfsr;
-
-	// std::cout << title;
-	// for (int i = 0; i < 32; ++i)
-	// {
-	// 	// const auto val	   = lfsr.next_galois32();
-	// 	const auto val	   = lfsr.next_lfsr32();
-	// 	const auto delta_t = lfsr.elapsed_ns();
-	// 	std::cout << std::format(" {:>4} | {:>11}  |  {:>6} | {:.5}\n", i, val, delta_t, lfsr.to_signed_float(val));
-	// }
-
-	// =============================================================
 
 	return 0;
 }
