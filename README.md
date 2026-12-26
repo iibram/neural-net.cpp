@@ -6,8 +6,8 @@
 
 ![C++](https://img.shields.io/badge/C++_20%2F23-003A88?style=&logo=cplusplus&logoColor=white) ![License](https://img.shields.io/badge/MIT_License-242488) ![Purpose](https://img.shields.io/badge/Educational-orange) ![Category](https://img.shields.io/badge/Neural_Net-00B4D8) ![Dependencies](https://img.shields.io/badge/Zero_Dependencies-teal) ![Dependencies](https://img.shields.io/badge/SIMD_Accelerated-142850) ![OS](https://img.shields.io/badge/Windows%20%26%20Linux-purple)
 
-A minimalist, zero-dependency neural network written from scratch in modern C++.
-No PyTorch, no Python runtime, no heavy ML frameworks - just the core network, built for low overhead, deterministic memory layouts, and fast execution.
+A minimalist, zero-dependency C++23 feedforward engine written from scratch.
+No PyTorch, no Python runtime, no heavy ML frameworks - just the core network, built for zero-alloc restarts, deterministic state, and fast execution.
 
 > **Scope:** `neural-net.cpp` is intentionally *just* the network. You provide a `.ini` definition and CLI hyperparameters; it trains, reports progress, and outputs the final weights and biases.
 
@@ -16,11 +16,13 @@ No PyTorch, no Python runtime, no heavy ML frameworks - just the core network, b
 ## Features & Engineering Highlights
 
 - **Flat, SIMD-Friendly Memory Layout:** Each `Layer` (`struct`) stores its state (`weights`, `bias`, `z`, `avg_loss`) in contiguous 1D `std::vector<T>` buffers. Both `pass_forward()` and `back_prop()` operate across entire layers at once to keep memory access predictable and auto-vectorization-friendly.
+- **Zero-Alloc In-Place Restarts & Iterative Loop:** Automatic stagnation and divergence detection (flat plateaus or sharp loss spikes with epoch-to-epoch delta `>= 0.5f`) triggers an iterative restart loop without recursion or layer reallocation. Existing `bias`, `z`, and `avg_loss` buffers are reset in place, `weights` are re-seeded via `Layer::reset_values()`, and `oss_` is cleared while keeping `.ini` data resident.
+- **Deterministic Bitmask State:** Boolean training flags are consolidated into a single `uint8_t state_` bitmask with named `constexpr` flags (`SUCCESS`, `RESTART`, `STAGNANT`, `LOG_OSS`, `FULL_OUT`), preserving `FULL_OUT` across resets and clearing transient bits cleanly.
+- **End-to-End Restart Timing:** `t_start_` is stored as a member and captured only on the initial run (gated by `restart_count_`), so the final summary reports total elapsed time across all restarts rather than only the last attempt.
 - **Lightweight Custom PRNG (`RandomDevice::LFSR`):** Replaced the heavy `std::random_device` + `std::mt19937` stack (~2.5–5 KB state depending on platform) with a 16-byte custom Linear-Feedback Shift Register (LFSR). It satisfies C++'s uniform random bit generator requirements so it plugs straight into `<random>` utilities like `std::shuffle()`.
 - **Custom `fast_abs()`:** Lightweight floating-point absolute value helper to avoid unnecessary overhead in hot loops.
 - **`.ini`-Driven Configuration:** Network topology, training samples, and targets are parsed once from a single `.ini` file and kept in memory across runs.
-- **Automatic Stagnation & Divergence Restarts:** Detects flat plateaus and sharp loss spikes (epoch-to-epoch delta `>= 0.5f`). When triggered, the network restarts with fresh initial weights without re-reading the `.ini` file.
-- **Low-Overhead Buffered Logging:** To avoid I/O bottlenecks inside the training loop, logs are buffered into a single `std::stringstream` and flushed once at the end. Only key epochs are recorded: **Epoch 1**, **powers of two starting at 2⁹ (512)**, and **the success epoch + 1**.
+- **Low-Overhead Buffered Logging:** To avoid I/O bottlenecks inside the training loop, logs are buffered into a single stream (`oss_`) and flushed once at the end. Only key epochs are recorded: **Epoch 1**, **powers of two starting at 2¹⁰ (1024)**, and **the success epoch + 1**.
 
 ---
 
@@ -30,7 +32,23 @@ A training run succeeds as soon as an epoch's maximum loss drops below the user-
 
 > **Note on output values:** Because detailed metrics are collected on the epoch immediately following the success condition (`success_epoch + 1`), the final logged `max_loss` may occasionally equal `THRESHOLD` even though the stopping criterion was already satisfied.
 
-On success, the program performs a single final dump containing the training summary along with the learned **weights and biases**.
+On success, the program performs a single deduplicated final dump containing the total elapsed time, training summary, and learned **weights and biases**.
+
+---
+
+## Benchmarks
+
+Reference snapshot (restart-free runs only; per-epoch throughput depends heavily on network topology and sample count).
+
+| Metric / Setup | Value |
+| :--- | :--- |
+| **CPU** | AMD Ryzen 7 5800X (8C/16T) |
+| **RAM** | (4x8) 32 GB DDR-4 3600 MHz  |
+| **OS / Environment** | Windows (MSYS2 `clang64`) |
+| **Compiler** | Clang 23.1.8 (`x86_64-w64-windows-gnu`, POSIX threads) |
+| **Flags** | `-O3 -march=native` |
+| **Workload** | `XORGate.ini` (`2 - 4 - 4 - 1`), args: `22 0.000001 0.05` |
+| **Throughput** | ~430 ns/epoch (averaged across restart-free runs) |
 
 ---
 
@@ -182,7 +200,6 @@ neuron 000 - [Bias: +0.68840]:
 
 ## Known Limitations & Future Ideas
 
-- **Restart Overhead:** On plateau/divergence restarts, the network currently rebuilds its layer structures from scratch with new initial weights. Re-randomizing only the existing weight buffers in place would make restarts even cheaper.
 - **Output & Workflow:** Results are currently printed to `std::cout` once after completion. Planned additions include an optional inspect-before-save workflow (and potentially a lightweight GUI) so users can review a successful run before persisting the weights.
 - **Educational Focus:** Intended as a transparent, low-level implementation and learning/benchmarking project rather than a drop-in production serving engine.
 
@@ -190,8 +207,8 @@ neuron 000 - [Bias: +0.68840]:
 
 ## 👤 Author & Project Status
 
-* **Author:** [Ibrahim Ibram](https://github.com/iibram)
-* **Status:** Active Open-Source Project
+- **Author:** [Ibrahim Ibram](https://github.com/iibram)
+- **Status:** Active Open-Source Project
 
 ---
 
