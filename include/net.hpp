@@ -16,7 +16,14 @@ namespace fs = std::filesystem;
 
 
 /**
- * @brief This class provides a neural network for training data
+ * @brief This class builds a neural network out of a passed .ini-file and trains it until it succeeds or ends regularly by hitting the passed threshold.
+ * According to the file and the passed parameters intelligently selected outputs will be dumped to the console so that the user is informed in any case.
+ *
+ * @note This app is build in each aspect on efficiency and speed. The neural net is build layer wise on SIMD and is traversing flat 1D-vectors, just a
+ * small 16 byte custom random device (based on LFSR) is used instead the heavy weight Mersenne Twister, constexpr `std::string_view` formated output
+ * snippets are stored in RO, an `std::ostringstream` is collecting in safe distances and is output at the end of the training by a single sys call at
+ * once, a lightning fast custom `fast_fabs()` function is performing 1 single bit transformation for the absolute calculation of floats, and many more
+ * resource friendly solutions are involved for providing a leightweight neural net software for an educational purpose.
  */
 class Net
 {
@@ -31,9 +38,10 @@ private:
 	using TimePoint = Clock::time_point;
 
 	static inline constexpr std::string_view FMT_SUCCESS = "\nTraining SUCCESS ==> @epoch: {}, @threshold: {:.6f}, @learning rate: {:.3f}.\n";
-	static inline constexpr std::string_view FMT_REGULAR = "\nRegular end by MAX_EPOCH ==> @epoch: {}, @threshold: {:.6f}, @learning rate: {:.3f},\n";
-	static inline constexpr std::string_view FMT_TIMING	 = "Training time: {:.3f} ms ({:.2f} s).\n";
-	static inline constexpr std::string_view FMT_RESTART = "Training was restarted {} time(s).\n";
+	static inline constexpr std::string_view FMT_REGULAR = "\nRegular end by MAX_EPOCH ==> @epoch: {}, @threshold: {:.6f}, @learning rate: {:.3f}.\n";
+	static inline constexpr std::string_view FMT_TIMING	 = "Training time: {:.3f} ms ({:.2f} s)";
+	static inline constexpr std::string_view FMT_SPEED	 = ", @speed: {:.0f} ns/epoch.\n";
+	static inline constexpr std::string_view FMT_RESTART = ".\nTraining was restarted {} time(s).\n";
 	static inline constexpr std::string_view FMT_OUT	 = "out: {::.{}f}   ";
 	static inline constexpr std::string_view FMT_LOSS	 = "loss: {::+.{}f}\n";
 	static inline constexpr std::string_view FMT_EPOCH	 = "\nrunning epoch: {:0>8}\n=======================\n";
@@ -59,14 +67,23 @@ private:
 	static inline constexpr uint8_t FULL_OUT = 1u << 4;			   // printing full output (when counted weights <= MAX_WEIGHTS)
 
 
+	/**
+	 * @brief Just a simple struct for holding input and targets of sample.
+	 */
 	struct Sample
 	{
 		std::vector<float> inputs;
 		std::vector<float> targets;
 	};
 
+	/**
+	 * @brief A highly optimized leightweight neural net layer which traverses 1D vectors backed by SIMD technique.
+	 */
 	struct Layer
 	{
+		/**
+		 * @brief Enum of used activation functions
+		 */
 		enum Activation : std::uint8_t
 		{
 			ReLU	= 0,
@@ -101,7 +118,7 @@ private:
 	std::vector<Layer> layers_;						   // layers of this net (each hidden + output)
 	std::vector<Sample> samples_;					   // all possible combinations of {input & target} of this net (will be shuffled each epoch)
 	std::vector<Layer::Activation> actFns_;			   // activation functions
-	RandomDevice::LFSR rnd_dvc_ = {};				   // custom random device based on lfsr
+	RandomDevice::LFSR rnd_dvc_ = {};				   // custom random device based on LFSR
 	TimePoint t_start_			= {};				   // start time of the first training loop
 	uint8_t restart_count_		= 0;				   // counter for the net restarts
 	uint8_t state_				= 0;

@@ -129,10 +129,10 @@ void Net::Layer::back_prop(Layer& pred)
  * @brief Processes the backpropagation: Just for the output layer.
  *
  * @param pred The very last hidden layer.
- * @param targets The targets values for each output neuron.
- * @param ss `std::stringsstream` for adding infos of the output neurons.
- * @param log_oss Just when `true` info will be written.
- * @return `float` average loss of all output neurons.
+ * @param targets The target values for each output neuron.
+ * @param oss An `std::ostringstream` for adding infos of the output neurons.
+ * @param log_oss When `true` -> info will be written into the provided `oss`.
+ * @return `float` Average loss of all output neurons.
  */
 float Net::Layer::back_prop(Layer& pred, const std::vector<float>& targets, std::ostringstream& oss, bool log_oss)
 {
@@ -216,9 +216,10 @@ float Net::Layer::activate_deriv(float z, Activation act)
 /**
  * @brief Constructs a Net object.
  *
- * @param tplgy
- * @param MAX_EPOCH
- * @param rng
+ * @param filename The name of the .ini-file which defines the neural net to train.
+ * @param EXP The `MAX_EPOCH` as exponent.
+ * @param THRESHOLD The threshold which must be fallen below by each (output) neuron for a successful training.
+ * @param LEARN_RATE The learing rate during the training (higher: faster but risky to overshoot minima; lower: less risky but slower).
  */
 Net::Net(std::string_view filename, const uint8_t EXP, const float THRESHOLD, const float LEARN_RATE)
 	: net_data_(fs::path{ PROJECT_ROOT_DIR } / "res" / "net_data" / filename)
@@ -275,12 +276,12 @@ void Net::build_net()
 }
 
 /**
- * @brief Performs the whole training of the net, including text output and time measurement. Also detects varoius special cases while training and
- * manages clever early exits; such as a successfuly training (max_loss < THRESHOLD), net is stuck in a wrong minima or there is no any change in
- * the loss values between two epochs. The net restarts the training automaticaly (by `build_net()`) and tries to train with another random seed.
+ * @brief Performs the whole training of the net, collects the text to output and performs the time measurement. Also detects varoius special cases while
+ * training and manages clever early exits; such as successful training (max_loss < THRESHOLD), stagnations due to false minima or there is no any change
+ * in the loss between two epochs. The net restarts the training automaticaly (by `build_net()`) and starts the training with different random values.
  *
- * @note Text is output by a single call at the end of the training. The below selected epochs are collected to an `std::ostringstream` for output:
- * 1st epoch, from 2^10 and above according to `EXP` respectively `MAX_EPOCH`, when learned or regular ending.
+ * @note Text is output by a single call at the end of the training (`print_output()`). Just selected epochs are collected to an `std::ostringstream`
+ * for the later output: 1st epoch, from 2^10 and above according to `EXP` respectively `MAX_EPOCH`, when learned or at a regular ending (`MAX_EPOCH` hit).
  */
 void Net::run_training()
 {
@@ -384,7 +385,10 @@ void Net::run_training()
 		oss_ << std::format(FMT_REGULAR, MAX_EPOCH, THRESHOLD, LEARN_RATE)
 			 << std::format(FMT_TIMING, ms, (ms * INV_1000));
 	}
-	if (restart_count_ > 0)
+
+	if (restart_count_ == 0)
+		oss_ << std::format(FMT_SPEED, (ms * 1000.0f / (static_cast<float>(epoch) * INV_1000)));
+	else
 		oss_ << std::format(FMT_RESTART, restart_count_);
 
 
@@ -392,7 +396,7 @@ void Net::run_training()
 }
 
 /**
- * @brief Appends the weights and bias values to the `stringstream` after a successful training and prints the whole output at once
+ * @brief If the number of weights < `MAX_WEIGTHS`, appends the weights and bias values to the `oss` after the training, and prints the whole output at once.
  */
 void Net::print_output()
 {
@@ -426,7 +430,9 @@ void Net::print_output()
 			}
 		}
 	}
+	oss_ << "\n";
 
+	// the single system call to output & reset
 	std::cout << oss_.str();
 	oss_.str("");
 	oss_.clear();
@@ -437,6 +443,12 @@ void Net::print_output()
 // 																	Helper Functions (class: Net)
 // ===============================================================================================================================================================
 
+/**
+ * @brief Parses the current .ini-file (`net_data_`) and collects the building plan of the neural net into some small (topology_, actFns, amples_) `std::vector`s.
+ * Also performs an evaluation after the parsing, which can lead to an early exit of the current run. In that case the failure is dumped to the console.
+ *
+ * @return `true` if the neural net is valid, `false` if not.
+ */
 bool Net::parse_file()
 {
 	std::ifstream file(net_data_);
@@ -592,6 +604,12 @@ bool Net::parse_file()
 	return true;
 }
 
+/**
+ * @brief Returns the copied `std::string` in which all characters are in lowercase.
+ *
+ * @param s The passed `std::string` by copy.
+ * @return `std::string` The copied text in which all characters are in lowercase.
+ */
 std::string Net::to_lower(std::string s)
 {
 	for (char& c : s)
@@ -601,6 +619,12 @@ std::string Net::to_lower(std::string s)
 	return s;
 }
 
+/**
+ * @brief Trims leading and trailing whitespaces and returns the copied `std::string`.
+ *
+ * @param s The passed `std::string` by copy.
+ * @return `std::string` The copied text trimmed of leading and trailing whitespaces.
+ */
 std::string Net::trim(const std::string& s)
 {
 	size_t start = 0, end = s.size();
