@@ -48,7 +48,7 @@ Reference snapshot (restart-free runs only; per-epoch throughput depends heavily
 | **Compiler** | Clang 23.1.8 (`x86_64-w64-windows-gnu`, POSIX threads) |
 | **Flags** | `-O3 -march=native` |
 | **Workload** | `XORGate.ini` (`2 - 4 - 4 - 1`), args: `22 0.000001 0.05` |
-| **Throughput** | ~416 ns/epoch (averaged across restart-free runs) |
+| **Throughput** | ~358 ns/epoch (averaged across restart-free runs) |
 
 ---
 
@@ -110,91 +110,98 @@ act_code = 0 0 1
 Short run showing training progress, buffered epoch snapshots, and the final exported weights/biases:
 
 ```Plaintext
-$ ./build/bin/neural-net.cpp.exe XORGate.ini 22 0.0001 0.05
+$ ./build/bin/neural-net.cpp.exe XORGate.ini 20 0.0001 0.05
 
 running epoch: 00000001
 =======================
-smpl: [1, 0]   trgt: [1]   out: [0.48631]   loss: [+0.51369]
-smpl: [0, 1]   trgt: [1]   out: [0.28669]   loss: [+0.71331]
-smpl: [1, 1]   trgt: [0]   out: [0.39564]   loss: [-0.39564]
-smpl: [0, 0]   trgt: [0]   out: [0.46427]   loss: [-0.46427]
+smpl: [0, 1]   trgt: [1]   out: [0.73820]   loss: [+0.26180]
+smpl: [1, 1]   trgt: [0]   out: [0.75422]   loss: [-0.75422]
+smpl: [1, 0]   trgt: [1]   out: [0.66828]   loss: [+0.33172]
+smpl: [0, 0]   trgt: [0]   out: [0.73865]   loss: [-0.73865]
 
 running epoch: 00001024
 =======================
-smpl: [0, 0]   trgt: [0]   out: [0.00035]   loss: [-0.00035]
-smpl: [0, 1]   trgt: [1]   out: [0.99915]   loss: [+0.00085]
-smpl: [1, 0]   trgt: [1]   out: [0.99953]   loss: [+0.00047]
-smpl: [1, 1]   trgt: [0]   out: [0.00091]   loss: [-0.00091]
+smpl: [0, 0]   trgt: [0]   out: [0.00058]   loss: [-0.00058]
+smpl: [1, 0]   trgt: [1]   out: [0.99813]   loss: [+0.00187]
+smpl: [0, 1]   trgt: [1]   out: [0.99814]   loss: [+0.00186]
+smpl: [1, 1]   trgt: [0]   out: [0.00226]   loss: [-0.00226]
 
 running epoch: 00002048
 =======================
-smpl: [1, 1]   trgt: [0]   out: [0.00036]   loss: [-0.00036]
-smpl: [1, 0]   trgt: [1]   out: [0.99982]   loss: [+0.00018]
-smpl: [0, 0]   trgt: [0]   out: [0.00014]   loss: [-0.00014]
-smpl: [0, 1]   trgt: [1]   out: [0.99960]   loss: [+0.00040]
+smpl: [0, 1]   trgt: [1]   out: [0.99935]   loss: [+0.00065]
+smpl: [0, 0]   trgt: [0]   out: [0.00021]   loss: [-0.00021]
+smpl: [1, 1]   trgt: [0]   out: [0.00082]   loss: [-0.00082]
+smpl: [1, 0]   trgt: [1]   out: [0.99935]   loss: [+0.00065]
 
 running epoch: 00004096
 =======================
-smpl: [0, 0]   trgt: [0]   out: [0.00006]   loss: [-0.00006]
-smpl: [0, 1]   trgt: [1]   out: [0.99983]   loss: [+0.00017]
-smpl: [1, 0]   trgt: [1]   out: [0.99992]   loss: [+0.00008]
-smpl: [1, 1]   trgt: [0]   out: [0.00015]   loss: [-0.00015]
+smpl: [1, 1]   trgt: [0]   out: [0.00033]   loss: [-0.00033]
+smpl: [0, 1]   trgt: [1]   out: [0.99975]   loss: [+0.00025]
+smpl: [0, 0]   trgt: [0]   out: [0.00008]   loss: [-0.00008]
+smpl: [1, 0]   trgt: [1]   out: [0.99975]   loss: [+0.00025]
 
-running epoch: 00006546
+running epoch: 00008192
 =======================
-smpl: [1, 1]   trgt: [0]   out: [0.00009]   loss: [-0.00009]
-smpl: [0, 1]   trgt: [1]   out: [0.99990]   loss: [+0.00010]
-smpl: [1, 0]   trgt: [1]   out: [0.99996]   loss: [+0.00004]
 smpl: [0, 0]   trgt: [0]   out: [0.00003]   loss: [-0.00003]
+smpl: [1, 0]   trgt: [1]   out: [0.99990]   loss: [+0.00010]
+smpl: [1, 1]   trgt: [0]   out: [0.00014]   loss: [-0.00014]
+smpl: [0, 1]   trgt: [1]   out: [0.99990]   loss: [+0.00010]
 
-Training SUCCESS ==> @epoch: 6546, @threshold: 0.000100, @learning rate: 0.050.
-Training time: 2.731 ms (0.00 s), @speed: 417 ns/epoch.
+running epoch: 00011051
+=======================
+smpl: [0, 0]   trgt: [0]   out: [0.00002]   loss: [-0.00002]
+smpl: [1, 0]   trgt: [1]   out: [0.99993]   loss: [+0.00007]
+smpl: [1, 1]   trgt: [0]   out: [0.00010]   loss: [-0.00010]
+smpl: [0, 1]   trgt: [1]   out: [0.99993]   loss: [+0.00007]
+
+Training SUCCESS ==> @epoch: 11051, @threshold: 0.000100, @learning rate: 0.050.
+Training time: 3.946 ms (0.00 s), @speed: 357 ns/epoch.
 
 
 ==============================================
                hidden layer 000
 ==============================================
-neuron 000 - [Bias: +0.01341]:
+neuron 000 - [Bias: +1.96991]:
 -----------------------------
-+2.35101  -0.01343
+-0.98501  -0.98499
 
-neuron 001 - [Bias: +1.64493]:
+neuron 001 - [Bias: +1.50979]:
 -----------------------------
--1.64493  -1.64495
+-0.75492  -0.75492
 
-neuron 002 - [Bias: +0.09979]:
+neuron 002 - [Bias: +0.98438]:
 -----------------------------
-+2.14079  -2.24064
+-0.49221  -0.49220
 
-neuron 003 - [Bias: +1.13635]:
+neuron 003 - [Bias: +2.16732]:
 -----------------------------
-+0.51714  +0.82973
+-2.16740  -2.16739
 
 ==============================================
                hidden layer 001
 ==============================================
-neuron 000 - [Bias: +1.50800]:
+neuron 000 - [Bias: +1.31975]:
 -----------------------------
--1.65176  -1.53365  +2.10839  +0.95659
++1.53827  +0.98318  +0.25111  -0.42919
 
-neuron 001 - [Bias: +0.59763]:
+neuron 001 - [Bias: +1.02716]:
 -----------------------------
-+1.51817  +1.78758  -1.44065  +0.17580
+-0.32900  -0.34641  -0.89735  +0.13276
 
-neuron 002 - [Bias: +1.11743]:
+neuron 002 - [Bias: +1.42695]:
 -----------------------------
--0.66014  +1.39604  -0.98100  -0.56837
+-0.22331  -1.28917  -0.47515  +2.07703
 
-neuron 003 - [Bias: +1.05801]:
+neuron 003 - [Bias: +2.38278]:
 -----------------------------
-+0.05784  +0.52249  -0.00077  -0.72154
+-1.95395  -0.44026  -0.25595  +2.93379
 
 ==============================================
                  output layer
 ==============================================
-neuron 000 - [Bias: +1.32324]:
+neuron 000 - [Bias: +1.83068]:
 -----------------------------
-+2.97348  -2.31971  -1.19909  -0.71687
++2.08229  -0.89462  -2.50685  -3.90018
 ```
 
 ---

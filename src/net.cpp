@@ -34,6 +34,20 @@ Net::Layer::Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevi
 	reset_values(rnd_dvc);
 }
 
+// ======================================================================= IN TEST =========================================================================
+// Net::Layer::Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevice::LFSR& rnd_dvc) : in_size(in_size), out_size(out_size), act_fn(act_fn)
+// {
+// 	CHUNK_N			  = (out_size + 3) >> 2;			// auto ceil (out_size / 4)
+// 	const size_t SIZE = CHUNK_N << 2;					// * CHUNKSIZE
+
+// 	weights.resize(in_size * SIZE);
+// 	avg_loss.resize(SIZE);
+// 	bias.resize(SIZE);
+// 	z.resize(SIZE);
+
+// 	reset_values(rnd_dvc);
+// }
+
 /**
  * @brief Initializes/Resets the incoming weights to this layer and the bias of each neuron.
  *
@@ -41,7 +55,7 @@ Net::Layer::Layer(size_t in_size, size_t out_size, Activation act_fn, RandomDevi
  */
 void Net::Layer::reset_values(RandomDevice::LFSR& rnd_dvc)
 {
-	// ------------------------------------------------------------------
+	// =========================== ALTERNATIVE ===========================
 	// const float base  = (act_fn == Activation::ReLU) ? 2.0f : 1.0f;
 	// const float limit = std::sqrt(base / static_cast<float>(in_size));
 
@@ -50,7 +64,7 @@ void Net::Layer::reset_values(RandomDevice::LFSR& rnd_dvc)
 
 	// for (float& w : weights)
 	// 	w = dist(rnd_dvc);
-	// ------------------------------------------------------------------
+	// -------------------------------------------------------------------
 
 	const float base  = (act_fn == Activation::ReLU) ? 2.0f : 1.0f;
 	const float scale = std::sqrt((3.0f * base) / static_cast<float>(in_size));			   // the variance of a uniform(-scale, scale) is scale^2 / 3
@@ -82,6 +96,44 @@ void Net::Layer::pass_forward(const std::vector<float>& inputs)
 
 		z[n] = activate(z[n], act_fn);
 	}
+
+	// ====================================== IN TEST ========================================
+
+	// for (size_t n0 = 0; n0 < CHUNK_N; n0 += CHUNKSIZE)
+	// {
+	// 	size_t n1 = n0 + 1, n2 = n0 + 2, n3 = n0 + 3;
+
+	// 	// reset avg_loss for next backprop
+	// 	avg_loss[n0] = 0.0f;
+	// 	avg_loss[n1] = 0.0f;
+	// 	avg_loss[n2] = 0.0f;
+	// 	avg_loss[n3] = 0.0f;
+
+	// 	// preset z with bias
+	// 	z[n0] = bias[n0];
+	// 	z[n1] = bias[n1];
+	// 	z[n2] = bias[n2];
+	// 	z[n3] = bias[n3];
+
+	// 	// 1D weights vector offsets
+	// 	size_t off0 = n0 * in_size;
+	// 	size_t off1 = n1 * in_size;
+	// 	size_t off2 = n2 * in_size;
+	// 	size_t off3 = n3 * in_size;
+
+	// 	for (size_t i = 0; i < in_size; ++i)			// --> for each input to this neuron
+	// 	{
+	// 		z[n0] += weights[off0 + i] * inputs[i];
+	// 		z[n1] += weights[off1 + i] * inputs[i];
+	// 		z[n2] += weights[off2 + i] * inputs[i];
+	// 		z[n3] += weights[off3 + i] * inputs[i];
+	// 	}
+
+	// 	z[n0] = activate(z[n0], act_fn);
+	// 	z[n1] = activate(z[n1], act_fn);
+	// 	z[n2] = activate(z[n2], act_fn);
+	// 	z[n3] = activate(z[n3], act_fn);
+	// }
 }
 
 /**
@@ -91,15 +143,17 @@ void Net::Layer::pass_forward(const std::vector<float>& inputs)
  */
 void Net::Layer::back_prop(const std::vector<float>& inputs)
 {
-	for (size_t n = 0; n < out_size; ++n)						// --> for each neuron in this layer
+	for (size_t n = 0; n < out_size; ++n)							   // --> for each neuron in this layer
 	{
-		size_t offset = n * in_size;							// 1D weights vector offset
-		avg_loss[n] *= activate_deriv(z[n], act_fn);			// derivate activation for this neuron
+		const size_t offset = n * in_size;							   // 1D weights vector offset
+		avg_loss[n] *= activate_deriv(z[n], act_fn);				   // derivate activation for this neuron
+		const float avg_loss_LR = avg_loss[n] * LEARN_RATE;			   // performance boost (1 mult instead of in_size + 1)
 
-		for (size_t i = 0; i < in_size; ++i)					// --> for each input to this neuron
-			weights[offset + i] += inputs[i] * avg_loss[n] * LEARN_RATE;
-
-		bias[n] += 1.0f * avg_loss[n] * LEARN_RATE;
+		for (size_t i = 0; i < in_size; ++i)						   // --> for each input to this neuron
+		{
+			weights[offset + i] += inputs[i] * avg_loss_LR;			   // weights[offset + i] += inputs[i] * avg_loss[n] * LEARN_RATE;
+		}
+		bias[n] += avg_loss_LR;										   // bias[n] += 1.0f * avg_loss[n] * LEARN_RATE;
 	}
 }
 
@@ -110,18 +164,18 @@ void Net::Layer::back_prop(const std::vector<float>& inputs)
  */
 void Net::Layer::back_prop(Layer& pred)
 {
-	for (size_t n = 0; n < out_size; ++n)						// --> for each neuron in this layer
+	for (size_t n = 0; n < out_size; ++n)									  // --> for each neuron in this layer
 	{
-		size_t offset = n * in_size;							// 1D weights vector offset
-		avg_loss[n] *= activate_deriv(z[n], act_fn);			// derivate activation for this neuron
+		size_t offset = n * in_size;										  // 1D weights vector offset
+		avg_loss[n] *= activate_deriv(z[n], act_fn);						  // derivate activation for this neuron
+		const float avg_loss_LR = avg_loss[n] * LEARN_RATE;					  // performance boost (1 mult instead of in_size + 1)
 
-		for (size_t i = 0; i < in_size; ++i)					// --> for each input to this neuron
+		for (size_t i = 0; i < in_size; ++i)								  // --> for each input to this neuron
 		{
-			pred.avg_loss[i] += weights[offset + i] * avg_loss[n];
-			weights[offset + i] += pred.z[i] * avg_loss[n] * LEARN_RATE;
+			pred.avg_loss[i] += weights[offset + i] * avg_loss[n];			  // calc by latest weights, then update weights
+			weights[offset + i] += pred.z[i] * avg_loss_LR;					  // BEFORE: weights[offset + i] += pred.z[i] * avg_loss[n] * LEARN_RATE;
 		}
-
-		bias[n] += 1.0f * avg_loss[n] * LEARN_RATE;
+		bias[n] += avg_loss_LR;												  // BEFORE: bias[n] += 1.0f * avg_loss[n] * LEARN_RATE;
 	}
 }
 
@@ -134,35 +188,37 @@ void Net::Layer::back_prop(Layer& pred)
  * @param log_oss When `true` -> info will be written into the provided `oss`.
  * @return `float` Average loss of all output neurons.
  */
-float Net::Layer::back_prop(Layer& pred, const std::vector<float>& targets, std::ostringstream& oss, bool log_oss)
+float Net::Layer::back_prop(Layer& pred, const std::vector<float>& targets, std::ostringstream& oss, const bool log_oss)
 {
 	std::vector<float> out_loss(out_size);
-	float avg_out_loss = 0.0f;									// average loss of all output neurons
+	float max_out_loss = 0.0f;												  // max loss of all output neurons
 
-	for (size_t n = 0; n < out_size; ++n)						// --> for each neuron in the output layer
+	for (size_t n = 0; n < out_size; ++n)									  // --> for each neuron in the output layer
 	{
-		out_loss[n] = targets[n] - z[n];						// loss of each output neuron
-		avg_out_loss += fast_abs(out_loss[n]);					// fast custom abs(float) -> for the threshold calculation
-		size_t offset = n * in_size;							// 1D weights vector offset
+		out_loss[n]				 = targets[n] - z[n];						  // loss of each output neuron
+		const float tmp_out_loss = fast_fabs(out_loss[n]);					  // fast custom abs(float) -> for `THRESHOLD` check
+		if (tmp_out_loss > max_out_loss)
+			max_out_loss = tmp_out_loss;									  // update max_out_loss
 
-		avg_loss[n] *= activate_deriv(z[n], act_fn);			// derivate activation for this neuron
+		size_t offset = n * in_size;										  // 1D weights vector offset
+		avg_loss[n] *= activate_deriv(z[n], act_fn);						  // derivate activation for this neuron
+		const float out_loss_LR = out_loss[n] * LEARN_RATE;					  // performance boost (1 mult instead of in_size + 1)
 
-		for (size_t i = 0; i < in_size; ++i)					// --> for each input to this Neuron
+		for (size_t i = 0; i < in_size; ++i)								  // --> for each input to this Neuron
 		{
-			pred.avg_loss[i] += weights[offset + i] * out_loss[n];
-			weights[offset + i] += pred.z[i] * out_loss[n] * LEARN_RATE;
+			pred.avg_loss[i] += weights[offset + i] * out_loss[n];			  // calc by latest weights, then update weights
+			weights[offset + i] += pred.z[i] * out_loss_LR;					  // BEFORE: weights[offset + i] += pred.z[i] * out_loss[n] * LEARN_RATE;
 		}
-
-		bias[n] += 1.0f * out_loss[n] * LEARN_RATE;
+		bias[n] += out_loss_LR;												  // BEFORE: bias[n] += 1.0f * out_loss[n] * LEARN_RATE;
 	}
 
-	if (log_oss)
+	if (log_oss)			// if this epoch is to LOG
 	{
 		oss << std::format(FMT_OUT, z, Net::FMT_DECS);
 		oss << std::format(FMT_LOSS, out_loss, Net::FMT_DECS);
 	}
 
-	return avg_out_loss;
+	return max_out_loss;
 }
 
 /**
@@ -244,20 +300,22 @@ Net::Net(std::string_view filename, const uint8_t EXP, const float THRESHOLD, co
 	{
 		std::exit(1);
 	}
-	build_net();
+	control_net();
 }
 
 /**
- * @brief Builds the neural net according to its topology and starts its training. Also controls possible restarts of the training accoring to `state_`.
+ * @brief Builds the neural net according to its topology, starts its training and controls possible restarts of the training accoring to `state_` flags.
  *
  * @note At a restart the values of each layer (weights, bias, avg_loss, z) and the training flags (`state_`) are reset, except `FULL_OUT` which is set
- * once by the parser. The training ends when `SUCCESS` or the `MAX_EPOCH` is hit.
+ * once by the parser at the beginning. The training ends when `SUCCESS` or the `MAX_EPOCH` is hit.
  */
-void Net::build_net()
+void Net::control_net()
 {
 	for (size_t i = 1; i < topology_.size(); ++i)
 		layers_.push_back(Layer(topology_[i - 1], topology_[i], actFns_[i - 1], rnd_dvc_));
 
+
+	uint8_t restart_cnt = 0;
 
 	// -------------------------------------
 	//		   Restart control loop
@@ -265,9 +323,24 @@ void Net::build_net()
 	while (run_training(), state_ & RESTART)
 	{
 		++restart_count_;
+		++restart_cnt;
+
+		if (state_ & STAGNANT)
+			++stagnant_plat_;
+		else
+			++max_min_delta_;
+
 		oss_.str("");
 		oss_.clear();
 
+		// LEARN_RATE reducer
+		if (restart_cnt > 3)
+		{
+			if (LEARN_RATE > 0.0001f) Net::LEARN_RATE -= LEARN_RATE * INV_10;			 // drop the LEARN_RATE - 10%
+			restart_cnt = 0;															 // reset local restart counter
+		}
+
+		// reset all `state_` flags except FULL_OUT_
 		state_ &= FULL_OUT;
 
 		for (Layer& lyr : layers_)
@@ -287,7 +360,7 @@ void Net::run_training()
 {
 	if (restart_count_ == 0) t_start_ = Clock::now();
 
-	float max_loss = 1.0f, min_loss = 0.0f, tmp_loss = 0.0f, last_loss = 0.0f;
+	float max_loss = MAX_FLOAT, min_loss = MAX_FLOAT, tmp_loss = 0.0f, last_loss = 0.0f;
 	size_t epoch = 1;
 
 	// =====================================================================================================================================
@@ -310,10 +383,10 @@ void Net::run_training()
 			{
 				bit = static_cast<uint8_t>(std::countr_zero(epoch));			// index of the set bit == exponent
 
-				if (bit > 13)
+				if (bit > 11)													// restart training checks only 2^12 = 4096 and higher
 				{
-					if ((fast_abs(last_loss - max_loss)) <= STAGNATION_EPS) state_ |= STAGNANT;
-					if ((max_loss - min_loss) >= 0.5f || state_ & STAGNANT) state_ |= RESTART;
+					if ((fast_fabs(last_loss - max_loss)) < THRESHOLD) state_ |= STAGNANT;
+					if ((max_loss - min_loss) >= 0.25f || state_ & STAGNANT) state_ |= RESTART;
 				}
 
 				if ((state_ & FULL_OUT) && (bit == 0 || bit > 9)) state_ |= LOG_OSS;
@@ -325,10 +398,9 @@ void Net::run_training()
 		if (state_ & LOG_OSS)
 			oss_ << std::format(FMT_EPOCH, epoch);
 
-		rnd_dvc_.salten_lfsr();
+		// rnd_dvc_.salten_lfsr();											 // randomize LFSR
 		std::shuffle(samples_.begin(), samples_.end(), rnd_dvc_);			 // shuffle
-		max_loss = 0.0f;													 // reset max loss
-		tmp_loss = 0.0f;													 // reset tmp loss
+		max_loss = 0.0f, min_loss = MAX_FLOAT, tmp_loss = 0.0f;				 // reset measures
 
 		// -----------------------------------------------------------------------------------------------
 		// 										 The Actual Training
@@ -389,8 +461,11 @@ void Net::run_training()
 	if (restart_count_ == 0)
 		oss_ << std::format(FMT_SPEED, (ms * 1000.0f / (static_cast<float>(epoch) * INV_1000)));
 	else
-		oss_ << std::format(FMT_RESTART, restart_count_);
-
+	{
+		oss_ << std::format(FMT_RESTART, restart_count_)
+			 << std::format(FMT_STAGNANT, stagnant_plat_)
+			 << std::format(FMT_MIN_MAX, max_min_delta_);
+	}
 
 	return print_output();
 }

@@ -7,6 +7,7 @@
 #include <sstream>
 #include <cstdlib>
 #include <cstdint>
+#include <limits>
 #include <vector>
 #include <bit>
 
@@ -37,20 +38,24 @@ private:
 	using Clock		= std::chrono::steady_clock;
 	using TimePoint = Clock::time_point;
 
-	static inline constexpr std::string_view FMT_SUCCESS = "\nTraining SUCCESS ==> @epoch: {}, @threshold: {:.6f}, @learning rate: {:.3f}.\n";
-	static inline constexpr std::string_view FMT_REGULAR = "\nRegular end by MAX_EPOCH ==> @epoch: {}, @threshold: {:.6f}, @learning rate: {:.3f}.\n";
-	static inline constexpr std::string_view FMT_TIMING	 = "Training time: {:.3f} ms ({:.2f} s)";
-	static inline constexpr std::string_view FMT_SPEED	 = ", @speed: {:.0f} ns/epoch.\n";
-	static inline constexpr std::string_view FMT_RESTART = ".\nTraining was restarted {} time(s).\n";
-	static inline constexpr std::string_view FMT_OUT	 = "out: {::.{}f}   ";
-	static inline constexpr std::string_view FMT_LOSS	 = "loss: {::+.{}f}\n";
-	static inline constexpr std::string_view FMT_EPOCH	 = "\nrunning epoch: {:0>8}\n=======================\n";
-	static inline constexpr std::string_view FMT_INPUT	 = "smpl: {}   trgt: {}   ";
-	static inline constexpr std::string_view BAR		 = "\n==============================================";
+	static inline constexpr std::string_view FMT_SUCCESS  = "\nTraining SUCCESS ==> @epoch: {}, @threshold: {:.6f}, @learning rate: {:.3f}.\n";
+	static inline constexpr std::string_view FMT_REGULAR  = "\nRegular end by MAX_EPOCH ==> @epoch: {}, @threshold: {:.6f}, @learning rate: {:.3f}.\n";
+	static inline constexpr std::string_view FMT_TIMING	  = "Training time: {:.3f} ms ({:.2f} s)";
+	static inline constexpr std::string_view FMT_SPEED	  = ", @speed: {:.0f} ns/epoch.\n";
+	static inline constexpr std::string_view FMT_RESTART  = ".\nTraining was restarted {} time(s).\n";
+	static inline constexpr std::string_view FMT_STAGNANT = "by stagnant plateau: {:>3}\n";
+	static inline constexpr std::string_view FMT_MIN_MAX  = "by min & max delta : {:>3}\n";
+	static inline constexpr std::string_view FMT_OUT	  = "out: {::.{}f}   ";
+	static inline constexpr std::string_view FMT_LOSS	  = "loss: {::+.{}f}\n";
+	static inline constexpr std::string_view FMT_EPOCH	  = "\nrunning epoch: {:0>8}\n=======================\n";
+	static inline constexpr std::string_view FMT_INPUT	  = "smpl: {}   trgt: {}   ";
+	static inline constexpr std::string_view BAR		  = "\n==============================================";
 
-	static inline constexpr double INV_1000		 = 1.0 / 1000.0;
-	static inline constexpr float EPS_RATE		 = 0.175f;
-	static inline constexpr uint32_t MAX_WEIGHTS = 1 << 10;
+	static inline constexpr float MAX_FLOAT		 = std::numeric_limits<float>::max();			 // MAX_FLOAT value
+	static inline constexpr double INV_1000		 = 1.0 / 1000.0;								 // pre divided value (1/1000)
+	static inline constexpr float INV_10		 = 1.0f / 10.0f;								 // pre divided value (1/10)
+	static inline constexpr float EPS_RATE		 = 0.2f;										 //
+	static inline constexpr uint32_t MAX_WEIGHTS = 1 << 10;										 // max num of weights until an output is allowed
 
 
 	static inline uint8_t EXP;									   // exponent of the maximum epoch count 2^EXP
@@ -81,6 +86,9 @@ private:
 	 */
 	struct Layer
 	{
+		static inline constexpr uint8_t CHUNKSIZE = 4;			  // IN TESTING
+		static inline size_t CHUNK_N			  = 0;			  // IN TESTING
+
 		/**
 		 * @brief Enum of used activation functions
 		 */
@@ -96,7 +104,7 @@ private:
 		void pass_forward(const std::vector<float>& inputs);
 		void back_prop(const std::vector<float>& inputs);
 		void back_prop(Layer& pred);
-		float back_prop(Layer& pred, const std::vector<float>& targets, std::ostringstream& oss, bool write_info = false);
+		float back_prop(Layer& pred, const std::vector<float>& targets, std::ostringstream& oss, const bool write_info);
 
 		float activate(float z, Activation act);
 		float activate_deriv(float z, Activation act);
@@ -106,6 +114,7 @@ private:
 		std::vector<float> bias;				// this layers each neurons: bias
 		std::vector<float> z;					// this layers each neurons: Z-value
 		std::vector<float> avg_loss;			// this layers each neurons: average loss (per weight)
+
 		size_t in_size	= 0;					// predecessor neuron count
 		size_t out_size = 0;					// this layers neuron count
 		Activation act_fn;						// this layers activation function
@@ -120,11 +129,13 @@ private:
 	std::vector<Layer::Activation> actFns_;			   // activation functions
 	RandomDevice::LFSR rnd_dvc_ = {};				   // custom random device based on LFSR
 	TimePoint t_start_			= {};				   // start time of the first training loop
-	uint8_t restart_count_		= 0;				   // counter for the net restarts
-	uint8_t state_				= 0;
+	uint16_t restart_count_		= 0;				   // counter for the net restarts
+	uint16_t stagnant_plat_		= 0;				   // counter for the net restarts by a stagnant plateau
+	uint16_t max_min_delta_		= 0;				   // counter for the net restarts by max min loss delta
+	uint8_t state_				= 0;				   // state/mode flags for the training (bit based)
 
 
-	void build_net();
+	void control_net();
 	void run_training();
 	void print_output();
 
@@ -133,13 +144,13 @@ private:
 	std::string trim(const std::string& s);
 
 	/**
-	 * @brief A very fast custom abs() for `float` values.
+	 * @brief A very fast custom fabs() for `float` values.
 	 * @note Just takes all bits of the float value, but leaves the sign bit 0.
 	 *
-	 * @param f the `float` to apply abs() on.
+	 * @param f the `float` to apply fabs() on.
 	 * @return constexpr `float` /w the same value but positive.
 	 */
-	[[nodiscard]] static inline constexpr float fast_abs(float f) noexcept
+	[[nodiscard]] static inline constexpr float fast_fabs(float f) noexcept
 	{
 		constexpr uint32_t sign_mask = 0x7FFFFFFFu;
 		const uint32_t bits			 = std::bit_cast<uint32_t>(f) & sign_mask;
